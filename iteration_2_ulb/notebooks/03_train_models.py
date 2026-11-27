@@ -1,40 +1,35 @@
-import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, AdaBoostClassifier
-from sklearn.metrics import classification_report, confusion_matrix
+"""
+03 - Train the three models on SMOTE-balanced training data and save them.
+
+Reads data/processed/train.csv (made by 02_preprocess.py) and writes
+models/rf_model.pkl, gb_model.pkl and ada_model.pkl.
+The test set is not used here: 04 and 05 evaluate the saved models.
+"""
+import time
+
+import joblib
 from imblearn.over_sampling import SMOTE
+from sklearn.ensemble import AdaBoostClassifier, GradientBoostingClassifier, RandomForestClassifier
 
-df = pd.read_csv("../data/processed/creditcard_cleaned.csv")
+from common import MODEL_FILES, SEED, TRAIN_FILE, load_split
 
-x = df.drop("Class", axis=1)
-y = df["Class"]
+X_train, y_train = load_split(TRAIN_FILE)
+print("Before SMOTE:", y_train.value_counts().to_dict())
 
-X_train, X_test, Y_train, Y_test = train_test_split(x, y, train_size=0.8, random_state=42, stratify=y)
+# SMOTE creates synthetic frauds between real ones until both classes are the same size.
+# Training data only: the test set must keep the real 0.17% fraud rate.
+X_balanced, y_balanced = SMOTE(random_state=SEED).fit_resample(X_train, y_train)
+print("After SMOTE: ", y_balanced.value_counts().to_dict())
 
-smote = SMOTE(random_state=42)
-X_train_sm, Y_train_sm = smote.fit_resample(X_train, Y_train)
-print(Y_train_sm.value_counts())
+models = {
+    "random_forest": RandomForestClassifier(n_estimators=100, random_state=SEED),
+    "gradient_boosting": GradientBoostingClassifier(n_estimators=100, random_state=SEED),
+    "adaboost": AdaBoostClassifier(n_estimators=100, random_state=SEED),
+}
 
-# Step 4: Train Random Forest
-rf_model = RandomForestClassifier(n_estimators = 100, random_state=42)
-rf_model.fit(X_train_sm, Y_train_sm)
-rf_peds = rf_model.predict(X_test)
-print("=== Random Forest ===")
-print(confusion_matrix(Y_test, rf_peds))
-print(classification_report(Y_test, rf_peds))
-
-# Step 5: Train Gradient Boosting
-gb_model = GradientBoostingClassifier(n_estimators=100, random_state=42)
-gb_model.fit(X_train_sm, Y_train_sm)
-gb_preds = gb_model.predict(X_test)
-print("=== Gradient Boosting ===")
-print(confusion_matrix(Y_test, gb_preds))
-print(classification_report(Y_test, gb_preds))
-
-# Step 6: Train AdaBoost
-ada_model = AdaBoostClassifier(n_estimators=100, random_state=42)
-ada_model.fit(X_train_sm, Y_train_sm)
-ada_preds = ada_model.predict(X_test)
-print("=== AdaBoost ===")
-print(confusion_matrix(Y_test, ada_preds))
-print(classification_report(Y_test, ada_preds))
+for name, model in models.items():
+    start = time.perf_counter()
+    model.fit(X_balanced, y_balanced)
+    # compress=3 shrinks the Random Forest file from about 16 MB to under 5 MB; joblib.load reads it as usual
+    joblib.dump(model, MODEL_FILES[name], compress=3)
+    print(f"{name}: trained in {time.perf_counter() - start:.0f}s, saved to models/{MODEL_FILES[name].name}")

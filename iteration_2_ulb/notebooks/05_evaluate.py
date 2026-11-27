@@ -1,77 +1,72 @@
+"""
+05 - Final evaluation on the untouched test set.
+
+Scores all five detectors (three models, two ensembles) on test.csv and saves
+the results to reports/metrics.json. The dashboard's "Model comparison" tab
+reads its numbers from that file, so they always match the saved models.
+"""
+import json
+
 import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, AdaBoostClassifier
-from sklearn.metrics import classification_report, confusion_matrix, roc_auc_score
-from imblearn.over_sampling import SMOTE
+from sklearn.metrics import (
+    average_precision_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
 
-# Load data
-df = pd.read_csv('../data/processed/creditcard_cleaned.csv')
-x = df.drop(columns=['Class'])
-y = df['Class']
+from common import REPORTS_DIR, TEST_FILE, load_models, load_split
 
-X_train, X_test, Y_train, Y_test = train_test_split(x, y, test_size=0.2, random_state=42, stratify=y)
+X_test, y_test = load_split(TEST_FILE)
+models = load_models()
 
-smote = SMOTE(random_state=42)
-X_train_sm, Y_train_sm = smote.fit_resample(X_train, Y_train)
+# predict() flags fraud when the fraud probability is above 0.5
+predictions = {name: model.predict(X_test) for name, model in models.items()}
+probabilities = {name: model.predict_proba(X_test)[:, 1] for name, model in models.items()}
 
-# Train models
-rf_model = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=-1)
-gb_model = GradientBoostingClassifier(n_estimators=100, random_state=42)
-ada_model = AdaBoostClassifier(n_estimators=100, random_state=42)
+# The two ensembles from 04_ensemble.py
+predictions["hard_voting"] = (sum(predictions[name] for name in models) >= 2).astype(int)
+probabilities["soft_voting"] = sum(probabilities[name] for name in models) / len(models)
+predictions["soft_voting"] = (probabilities["soft_voting"] >= 0.5).astype(int)
 
-rf_model.fit(X_train_sm, Y_train_sm)
-gb_model.fit(X_train_sm, Y_train_sm)
-ada_model.fit(X_train_sm, Y_train_sm)
 
-# Predictions
-rf_preds = rf_model.predict(X_test)
-gb_preds = gb_model.predict(X_test)
-ada_preds = ada_model.predict(X_test)
+def evaluate(y_true, y_pred, scores=None):
+    """Counts and metrics for one detector. AUCs need scores, so hard voting has none.
 
-# Probabilities for AUC
-rf_proba = rf_model.predict_proba(X_test)[:, 1]
-gb_proba = gb_model.predict_proba(X_test)[:, 1]
-ada_proba = ada_model.predict_proba(X_test)[:, 1]
+    Values are stored unrounded: rounding here and again for display can give the
+    wrong last digit (an F1 of 0.58503 saved as 0.5850 would then show as 0.58).
+    """
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred).ravel()
+    result = {
+        "precision": float(precision_score(y_true, y_pred)),
+        "recall": float(recall_score(y_true, y_pred)),
+        "f1": float(f1_score(y_true, y_pred)),
+        "caught": int(tp),
+        "missed": int(fn),
+        "false_alarms": int(fp),
+        "cleared": int(tn),
+    }
+    if scores is not None:
+        # ROC-AUC looks excellent for almost any model when fraud is 0.17%.
+        # PR-AUC (average precision) is much stricter, so both are reported.
+        result["roc_auc"] = float(roc_auc_score(y_true, scores))
+        result["pr_auc"] = float(average_precision_score(y_true, scores))
+    return result
 
-print("=== Random Forest ===")
-print(confusion_matrix(Y_test, rf_preds))
-print(classification_report(Y_test, rf_preds))
-print(f"AUC-ROC: {roc_auc_score(Y_test, rf_proba):.4f}")
 
-print("=== Gradient Boosting ===")
-print(confusion_matrix(Y_test, gb_preds))
-print(classification_report(Y_test, gb_preds))
-print(f"AUC-ROC: {roc_auc_score(Y_test, gb_proba):.4f}")
-
-print("=== AdaBoost ===")
-print(confusion_matrix(Y_test, ada_preds))
-print(classification_report(Y_test, ada_preds))
-print(f"AUC-ROC: {roc_auc_score(Y_test, ada_proba):.4f}")
-
-print("\n=== Summary ===")
-results = {
-    'Model': ['Random Forest', 'Gradient Boosting', 'AdaBoost'],
-    'Precision': [
-        classification_report(Y_test, rf_preds, output_dict=True)['1']['precision'],
-        classification_report(Y_test, gb_preds, output_dict=True)['1']['precision'],
-        classification_report(Y_test, ada_preds, output_dict=True)['1']['precision']
-    ],
-    'Recall': [
-        classification_report(Y_test, rf_preds, output_dict=True)['1']['recall'],
-        classification_report(Y_test, gb_preds, output_dict=True)['1']['recall'],
-        classification_report(Y_test, ada_preds, output_dict=True)['1']['recall']
-    ],
-    'F1': [
-        classification_report(Y_test, rf_preds, output_dict=True)['1']['f1-score'],
-        classification_report(Y_test, gb_preds, output_dict=True)['1']['f1-score'],
-        classification_report(Y_test, ada_preds, output_dict=True)['1']['f1-score']
-    ],
-    'AUC-ROC': [
-        roc_auc_score(Y_test, rf_proba),
-        roc_auc_score(Y_test, gb_proba),
-        roc_auc_score(Y_test, ada_proba)
-    ]
+report = {
+    "test_set": {"transactions": len(y_test), "frauds": int(y_test.sum())},
+    "threshold": 0.5,
+    "detectors": {
+        name: evaluate(y_test, predictions[name], probabilities.get(name)) for name in predictions
+    },
 }
 
-df_results = pd.DataFrame(results)
-print(df_results.to_string(index=False))
+print(pd.DataFrame.from_dict(report["detectors"], orient="index").round(4).to_string())
+
+REPORTS_DIR.mkdir(exist_ok=True)
+out = REPORTS_DIR / "metrics.json"
+out.write_text(json.dumps(report, indent=2) + "\n")
+print(f"\nSaved {out.relative_to(REPORTS_DIR.parent)}")

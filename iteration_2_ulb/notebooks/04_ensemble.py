@@ -1,56 +1,28 @@
-import pandas as pd
-import numpy as np
-from sklearn.model_selection import train_test_split
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, AdaBoostClassifier
+"""
+04 - Does combining the three models beat the best single model?
+
+Loads the models saved by 03_train_models.py and the untouched test set, then tries:
+    hard voting: fraud if at least 2 of the 3 models say fraud
+    soft voting: fraud if the average of the 3 fraud probabilities is 0.5 or more
+"""
 from sklearn.metrics import classification_report, confusion_matrix
-from imblearn.over_sampling import SMOTE
 
-df  = pd.read_csv("../data/processed/creditcard_cleaned.csv")
+from common import TEST_FILE, load_models, load_split
 
-x = df.drop(["Class"], axis=1)
-y = df["Class"]
-X_train, X_test, Y_train, Y_test = train_test_split(x,y, test_size = 0.2, random_state = 42, stratify=y)
+X_test, y_test = load_split(TEST_FILE)
+models = load_models()
 
-smote = SMOTE(random_state=42)
+votes = sum(model.predict(X_test) for model in models.values())
+hard_vote = (votes >= 2).astype(int)
 
-X_train_sm, Y_train_sm = smote.fit_resample(X_train, Y_train)
+average = sum(model.predict_proba(X_test)[:, 1] for model in models.values()) / len(models)
+soft_vote = (average >= 0.5).astype(int)
 
-rf_model = RandomForestClassifier(n_estimators=100, random_state=42)
-gb_model = GradientBoostingClassifier(n_estimators=100, random_state=42)
-ada_model = AdaBoostClassifier(n_estimators=100, random_state=42)
-
-rf_model.fit(X_train_sm, Y_train_sm)
-gb_model.fit(X_train_sm, Y_train_sm)
-ada_model.fit(X_train_sm, Y_train_sm)
-
-rf_preds = rf_model.predict(X_test)
-gb_preds = gb_model.predict(X_test)
-ada_preds = ada_model.predict(X_test)
-
-hard_vote_preds = ((rf_preds + gb_preds + ada_preds) >= 2).astype(int)
-
-print("=== Hard Voting Ensemble ===")
-print(classification_report(Y_test, hard_vote_preds))
-print(confusion_matrix(Y_test, hard_vote_preds))
-
-rf_proba = rf_model.predict_proba(X_test)[:, 1]
-gb_proba = gb_model.predict_proba(X_test)[:, 1]
-ada_proba = ada_model.predict_proba(X_test)[:, 1]
-
-avg_proba = (rf_proba + gb_proba + ada_proba) / 3
-soft_vote_preds = (avg_proba >= 0.5).astype(int)
-
-print("=== Soft Voting Ensemble ===")
-print(confusion_matrix(Y_test, soft_vote_preds))
-print(classification_report(Y_test, soft_vote_preds))
-
-import joblib
-
-joblib.dump(rf_model, '../models/rf_model.pkl')
-joblib.dump(gb_model, '../models/gb_model.pkl')
-joblib.dump(ada_model, '../models/ada_model.pkl')
-
-print("Models saved successfully")
-
-
-
+for title, predictions in [
+    ("Random Forest alone", models["random_forest"].predict(X_test)),
+    ("Hard voting (2 of 3)", hard_vote),
+    ("Soft voting (average probability)", soft_vote),
+]:
+    print(f"=== {title} ===")
+    print(confusion_matrix(y_test, predictions))
+    print(classification_report(y_test, predictions, digits=3))

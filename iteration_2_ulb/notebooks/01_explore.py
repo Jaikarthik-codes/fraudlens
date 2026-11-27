@@ -1,6 +1,6 @@
-import pandas as pd
+from common import load_raw
 
-df = pd.read_csv('../data/raw/creditcard.csv')
+df = load_raw()
 
 print(df.shape)
 print(df['Class'].value_counts())

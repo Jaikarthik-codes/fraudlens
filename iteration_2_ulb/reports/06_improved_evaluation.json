@@ -1,0 +1,128 @@
+{
+  "rows": 284807,
+  "frauds": 492,
+  "trees": 100,
+  "baseline": {
+    "threshold": 0.5,
+    "precision": 0.8247,
+    "recall": 0.8163,
+    "f1": 0.8205,
+    "false_positives": 17,
+    "false_negatives": 18,
+    "roc_auc": 0.9688,
+    "pr_auc": 0.8678
+  },
+  "threshold_tuned": {
+    "threshold": 0.55,
+    "precision": 0.8778,
+    "recall": 0.8061,
+    "f1": 0.8404,
+    "false_positives": 11,
+    "false_negatives": 19,
+    "roc_auc": 0.9846,
+    "pr_auc": 0.862
+  },
+  "threshold_sweep_test": [
+    {
+      "threshold": 0.1,
+      "precision": 0.3188,
+      "recall": 0.898,
+      "f1": 0.4706,
+      "false_positives": 188,
+      "false_negatives": 10
+    },
+    {
+      "threshold": 0.2,
+      "precision": 0.5839,
+      "recall": 0.8878,
+      "f1": 0.7045,
+      "false_positives": 62,
+      "false_negatives": 11
+    },
+    {
+      "threshold": 0.3,
+      "precision": 0.7241,
+      "recall": 0.8571,
+      "f1": 0.785,
+      "false_positives": 32,
+      "false_negatives": 14
+    },
+    {
+      "threshold": 0.4,
+      "precision": 0.7736,
+      "recall": 0.8367,
+      "f1": 0.8039,
+      "false_positives": 24,
+      "false_negatives": 16
+    },
+    {
+      "threshold": 0.5,
+      "precision": 0.8421,
+      "recall": 0.8163,
+      "f1": 0.829,
+      "false_positives": 15,
+      "false_negatives": 18
+    },
+    {
+      "threshold": 0.6,
+      "precision": 0.8876,
+      "recall": 0.8061,
+      "f1": 0.8449,
+      "false_positives": 10,
+      "false_negatives": 19
+    },
+    {
+      "threshold": 0.7,
+      "precision": 0.9136,
+      "recall": 0.7551,
+      "f1": 0.8268,
+      "false_positives": 7,
+      "false_negatives": 24
+    },
+    {
+      "threshold": 0.8,
+      "precision": 0.9589,
+      "recall": 0.7143,
+      "f1": 0.8187,
+      "false_positives": 3,
+      "false_negatives": 28
+    },
+    {
+      "threshold": 0.9,
+      "precision": 0.9683,
+      "recall": 0.6224,
+      "f1": 0.7578,
+      "false_positives": 2,
+      "false_negatives": 37
+    }
+  ],
+  "calibration": {
+    "actual_fraud_rate": 0.00172,
+    "mean_score_before": 0.00466,
+    "mean_score_after": 0.00187,
+    "brier_before": 0.000597,
+    "brier_after": 0.000443
+  },
+  "cross_validation": {
+    "precision": {
+      "mean": 0.8817,
+      "std": 0.0327
+    },
+    "recall": {
+      "mean": 0.7969,
+      "std": 0.0583
+    },
+    "f1": {
+      "mean": 0.8353,
+      "std": 0.028
+    },
+    "roc_auc": {
+      "mean": 0.9708,
+      "std": 0.0176
+    },
+    "pr_auc": {
+      "mean": 0.8402,
+      "std": 0.0209
+    }
+  }
+}

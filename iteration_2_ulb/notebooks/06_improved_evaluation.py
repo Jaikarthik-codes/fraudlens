@@ -1,22 +1,28 @@
 """
-06 - Leakage-free re-evaluation of the Random Forest.
+06 - Stricter evaluation of the Random Forest.
 
-Run from the notebooks/ folder (needs ../data/raw/creditcard.csv):
+Needs data/raw/creditcard.csv. Run from any folder:
     python 06_improved_evaluation.py              # full run
     python 06_improved_evaluation.py --skip-cv    # skip the slow cross-validation
 
-This script is analysis only. It does NOT overwrite anything in ../models, so
-the deployed model and website are unaffected. It repeats the Random Forest
-experiment with four fixes to the original pipeline:
+Analysis only: it never overwrites anything in models/, so the API and the
+dashboard are unaffected. Results go to reports/06_improved_evaluation.json.
 
-  1. The scaler is fitted on the training data only (02_preprocess.py fits it
-     on the whole dataset, so test-set statistics leak into the scaling).
-  2. PR-AUC (average precision) is reported next to ROC-AUC. With 0.17% fraud,
-     ROC-AUC looks excellent for almost any model.
-  3. The decision threshold is chosen on a validation split taken from the
-     training data, then reported once on the test set (never tuned on it).
-  4. Probabilities are calibrated (isotonic) because SMOTE inflates them, and
-     5-fold cross-validation gives a mean +/- std instead of a single split.
+It goes beyond the single test-set score of the main pipeline (02-05):
+  1. Baseline: the main pipeline rebuilt in one place (split first, scaler
+     fitted on the training rows only, SMOTE, Random Forest, threshold 0.5).
+  2. Threshold: the best of 0.05, 0.10, ... 0.95 (the dashboard slider's
+     choices) is picked on a validation split taken from the training data,
+     then reported once on the test set (never tuned on it). A sweep from
+     0.1 to 0.9 shows the precision/recall trade-off.
+  3. Calibration: SMOTE trains on 50% fraud, so the scores run far above the
+     real 0.17%. Isotonic calibration pulls them back towards the true rate.
+  4. Stability: 5-fold cross-validation gives mean +/- std, not one split.
+PR-AUC (average precision) is reported next to ROC-AUC throughout: with 0.17%
+fraud, ROC-AUC looks excellent for almost any model.
+
+Decision rule everywhere: fraud when the score is ABOVE the threshold, the same
+rule as scikit-learn's predict() at 0.5, the API and the dashboard.
 """
 import argparse
 import json
@@ -34,7 +40,6 @@ from sklearn.metrics import (
     average_precision_score,
     brier_score_loss,
     f1_score,
-    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -42,16 +47,14 @@ from sklearn.metrics import (
 from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 from sklearn.preprocessing import StandardScaler
 
-HERE = Path(__file__).resolve().parent
+from common import RAW_DATA, REPORTS_DIR, SEED, TEST_SIZE
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--data", default=str(HERE.parent / "data" / "raw" / "creditcard.csv"))
-parser.add_argument("--out", default=str(HERE.parent / "reports" / "06_improved_evaluation.json"))
+parser.add_argument("--data", default=str(RAW_DATA))
+parser.add_argument("--out", default=str(REPORTS_DIR / "06_improved_evaluation.json"))
 parser.add_argument("--trees", type=int, default=100, help="Random Forest size (100 matches the deployed model)")
 parser.add_argument("--skip-cv", action="store_true", help="skip 5-fold cross-validation")
 args = parser.parse_args()
-
-SEED = 42
 
 
 def new_forest():
@@ -66,7 +69,8 @@ def scale(frame, scaler):
 
 
 def at_threshold(y_true, proba, threshold):
-    pred = (proba >= threshold).astype(int)
+    """Metrics when fraud means score above the threshold."""
+    pred = (proba > threshold).astype(int)
     return {
         "threshold": round(float(threshold), 4),
         "precision": round(precision_score(y_true, pred, zero_division=0), 4),
@@ -95,7 +99,7 @@ y = df["Class"]
 print(f"{len(df):,} rows, {int(y.sum())} frauds ({y.mean():.2%})")
 
 # Same split as the original notebooks (random_state=42, stratified, 20% test)
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=SEED, stratify=y)
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=TEST_SIZE, random_state=SEED, stratify=y)
 y_test_arr = y_test.to_numpy()
 
 # Fix 1: scaler fitted on training data only
@@ -111,7 +115,7 @@ baseline = new_forest().fit(X_sm, y_sm)
 p_test = baseline.predict_proba(X_test_s)[:, 1]
 report["baseline"] = {**at_threshold(y_test_arr, p_test, 0.5), **ranking(y_test_arr, p_test)}
 show("test set", report["baseline"])
-print("  (NOTES.md reports precision 0.82, recall 0.82, ROC-AUC 0.9688 with the leaky scaler)")
+print("  (should match the Random Forest row of reports/metrics.json from 05_evaluate.py)")
 
 # --------------------------------------- 2. threshold chosen on a validation set
 print("\n2. Threshold chosen on a validation split (20% of the training data)")
@@ -122,9 +126,10 @@ X_core_sm, y_core_sm = SMOTE(random_state=SEED).fit_resample(X_core, y_core)
 forest = new_forest().fit(X_core_sm, y_core_sm)
 
 p_val = forest.predict_proba(X_val)[:, 1]
-precision, recall, thresholds = precision_recall_curve(y_val, p_val)
-f1_curve = 2 * precision[:-1] * recall[:-1] / np.maximum(precision[:-1] + recall[:-1], 1e-12)
-best_threshold = float(thresholds[np.argmax(f1_curve)])
+candidates = np.round(np.arange(0.05, 0.96, 0.05), 2)
+val_f1 = [f1_score(y_val, (p_val > t).astype(int), zero_division=0) for t in candidates]
+best_threshold = float(candidates[int(np.argmax(val_f1))])
+print(f"  best threshold on the validation split: {best_threshold}")
 
 p_test_core = forest.predict_proba(X_test_s)[:, 1]
 report["threshold_tuned"] = {
