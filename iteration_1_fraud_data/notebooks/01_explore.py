@@ -1,6 +1,11 @@
+from pathlib import Path
+
 import pandas as pd
 
-df = pd.read_csv('../iteration_1_fraud_data/data/raw/Fraud_Data.csv')
+# Paths are built from this file's location, so the script runs from any folder
+DATA = Path(__file__).resolve().parent.parent / "data"
+
+df = pd.read_csv(DATA / "raw" / "Fraud_Data.csv")
 print(df.shape)
 print(df['class'].value_counts())
 print(df['class'].value_counts(normalize=True))

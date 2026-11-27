@@ -1,10 +1,15 @@
+from pathlib import Path
+
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, AdaBoostClassifier
 from sklearn.metrics import classification_report, confusion_matrix
 
+# Paths are built from this file's location, so the script runs from any folder
+DATA = Path(__file__).resolve().parent.parent / "data"
+
 ## Step 1: Load cleaned data
-df = pd.read_csv("../iteration_1_fraud_data/data/processed/Fraud_Data_Cleaned.csv")
+df = pd.read_csv(DATA / "processed" / "Fraud_Data_Cleaned.csv")
 
 # Step 2: Separate features (X) from label (y)
 x = df.drop(columns=["class"])

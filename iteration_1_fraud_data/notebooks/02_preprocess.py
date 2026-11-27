@@ -1,7 +1,12 @@
+from pathlib import Path
+
 import pandas as pd
 
+# Paths are built from this file's location, so the script runs from any folder
+DATA = Path(__file__).resolve().parent.parent / "data"
+
 # Load raw data
-df = pd.read_csv('../iteration_1_fraud_data/data/raw/Fraud_Data.csv')
+df = pd.read_csv(DATA / "raw" / "Fraud_Data.csv")
 
 # Step 1: Convert timestamp strings to actual datetime objects
 df["signup_time"] = pd.to_datetime(df["signup_time"])
@@ -28,5 +33,5 @@ print(df.shape)
 print(df.dtypes)
 
 # Step 6: Save cleaned data to processed folder
-df.to_csv("../data/processed/Fraud_Data_Cleaned.csv", index = False)
+df.to_csv(DATA / "processed" / "Fraud_Data_Cleaned.csv", index = False)
 print("Saved Successfully")
