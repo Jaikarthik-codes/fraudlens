@@ -1,0 +1,5 @@
+# Packages for the training scripts in this folder (the API and dashboard don't need imbalanced-learn)
+pandas==3.1.1
+scikit-learn==1.9.0
+imbalanced-learn==0.14.2
+joblib==1.6.0

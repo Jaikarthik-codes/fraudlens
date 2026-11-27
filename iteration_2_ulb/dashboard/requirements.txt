@@ -1,4 +1,6 @@
-streamlit
-pandas
+# Packages the Streamlit dashboard needs (Streamlit Community Cloud installs this file).
+# scikit-learn must stay at the version the models in ../models were saved with.
+streamlit==1.67.0
+pandas==3.1.1
 scikit-learn==1.9.0
-joblib
+joblib==1.6.0

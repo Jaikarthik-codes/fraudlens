@@ -1,3 +1,5 @@
+# Runtime packages plus the test tools
 -r requirements.txt
-pytest
-httpx
+pytest==9.2.0
+# FastAPI's TestClient (from Starlette) uses httpx2; plain httpx is deprecated there
+httpx2==2.16.2
