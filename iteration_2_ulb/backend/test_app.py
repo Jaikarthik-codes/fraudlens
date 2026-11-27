@@ -6,8 +6,8 @@ from fastapi.testclient import TestClient
 
 from app import app, REQUIRED_FIELDS
 
-# The five demo transactions shown in the React page. Their expected verdicts
-# were checked against the original Flask app and match NOTES.md (4 of 5 fraud).
+# Five real fraud cases from the ULB test set (also the dashboard's fallback examples).
+# Random Forest flags 4 of the 5, in line with its recall of about 0.82.
 SAMPLES = json.loads((Path(__file__).parent / 'sample_transactions.json').read_text())
 
 

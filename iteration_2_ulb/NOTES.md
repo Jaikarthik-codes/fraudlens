@@ -172,6 +172,8 @@ True Positives:      80  (fraud correctly caught)
 
 ## Step 7 - Deployment
 
+(Version 1. Replaced in October 2026 by FastAPI and a Streamlit dashboard, see Step 8.)
+
 Backend — Render:
 URL: https://fraudlens-api-9xhd.onrender.com
 Stack: Flask + gunicorn
@@ -197,3 +199,41 @@ GitHub's 100MB limit. Added to .gitignore.
 Anyone cloning the repo must download from Kaggle directly.
 
 Project complete — FraudLens v1.0
+
+## Step 8 - Improvements after v1 (October-November 2026)
+
+Backend: Flask → FastAPI
+- Pydantic checks every request: missing or non-numeric fields get a 422 that names them
+- New endpoints: /compare (all 3 models + both ensembles) and /health
+- Automatic API docs at /docs
+- Tests with pytest, run by GitHub Actions on every pull request and every push to main
+
+Frontend: React → Streamlit dashboard
+- Plain Python, live at https://fraudlens-app.streamlit.app/
+- Runs the models on 500 real test-set transactions whose answers are known
+- backend/scoring.py is shared, so the API and the dashboard always score the same way
+
+Data leakage fix:
+Before: scaler fitted on ALL rows, then split → the test set's mean and spread leaked into training.
+After: split first, then fit the scaler on the training rows only.
+Result: the retrained Random Forest gives exactly the same score to all 56,962 test transactions.
+Why nothing changed:
+- The scaler's mean and spread moved by less than 0.25% (80% of the rows is almost all of them)
+- Tree models only compare values inside one column, so the scale doesn't matter to them
+- Only SMOTE measures distances, and it produced the same synthetic frauds with both scalers
+Lesson: still the correct order. With a smaller dataset or a distance-based model (KNN, SVM),
+the same leak would change the results.
+
+Pipeline cleanup:
+- Each script does one step and saves its output for the next:
+  02 → train.csv + test.csv + scaler.pkl, 03 → models, 05 → reports/metrics.json
+- Before, 03, 04 and 05 each retrained all three models from scratch
+- Paths come from common.py, so every script runs from any folder
+
+Stricter evaluation (06_improved_evaluation.py):
+- 5-fold cross-validation: F1 0.84 ± 0.03, precision 0.88 ± 0.03, recall 0.80 ± 0.06
+  → the single test result (F1 0.82) is inside the range, not a lucky split
+- Threshold picked on a validation split (never on the test set): best was 0.55
+  → only a small gain over 0.5 (4 fewer false alarms, 1 more missed fraud), so 0.5 stays for now
+- Calibration: average score 0.0047 vs real fraud rate 0.0017
+  → 0.0019 after isotonic calibration (SMOTE inflates the scores)
