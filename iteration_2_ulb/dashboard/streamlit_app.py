@@ -26,6 +26,7 @@ from scoring import INPUT_COLUMNS, MODEL_NAMES, fraud_scores  # noqa: E402
 
 SAMPLE_FILE = ROOT / "data" / "demo" / "test_sample.csv"  # made by notebooks/07_make_demo_sample.py
 PRESETS_FILE = ROOT / "backend" / "sample_transactions.json"  # 5 fallback transactions
+METRICS_FILE = ROOT / "reports" / "metrics.json"  # made by notebooks/05_evaluate.py
 
 # Every way the project can decide "fraud": three single models, two ensembles
 DETECTORS = {
@@ -33,19 +34,6 @@ DETECTORS = {
     "hard_voting": "Hard voting (2 of 3)",
     "soft_voting": "Soft voting (average)",
 }
-
-# Results on the full test set (56,962 transactions, 98 frauds), from NOTES.md
-OFFICIAL_RESULTS = pd.DataFrame(
-    {
-        "Precision": [0.82, 0.11, 0.05, 0.14, 0.44],
-        "Recall": [0.82, 0.90, 0.91, 0.90, 0.88],
-        "F1": [0.82, 0.19, 0.10, 0.24, 0.59],
-        "False alarms": [17, 746, 1598, 545, 110],
-        "AUC-ROC": ["0.9688", "0.9807", "0.9747", "-", "-"],
-    },
-    index=list(DETECTORS.values()),
-)
-
 
 # ------------------------------------------------------------------ helpers
 
@@ -59,6 +47,28 @@ def load_bundled():
     table.insert(0, "transaction_id", [p["label"] for p in presets])
     table["Class"] = 1  # all five are real fraud cases from the ULB data
     return table, False
+
+
+@st.cache_data
+def load_official_results():
+    """Results on the full test set, as saved by notebooks/05_evaluate.py."""
+    metrics = json.loads(METRICS_FILE.read_text())
+    table = pd.DataFrame.from_dict(
+        {
+            DETECTORS[name]: {
+                "Precision": round(m["precision"], 2),
+                "Recall": round(m["recall"], 2),
+                "F1": round(m["f1"], 2),
+                "False alarms": m["false_alarms"],
+                # Hard voting only gives yes/no answers, so it has no AUC
+                "ROC-AUC": f"{m['roc_auc']:.4f}" if "roc_auc" in m else "-",
+                "PR-AUC": f"{m['pr_auc']:.4f}" if "pr_auc" in m else "-",
+            }
+            for name, m in metrics["detectors"].items()
+        },
+        orient="index",
+    )
+    return metrics["test_set"], table
 
 
 @st.cache_data
@@ -274,11 +284,14 @@ with compare_tab:
         st.bar_chart(batch[["Precision", "Recall"]].astype(float), stack=False, horizontal=True, sort=False)
         st.caption("Move the threshold in the sidebar and watch the trade-off: a lower threshold "
                    "catches more fraud but raises more false alarms.")
-    st.subheader("Official results on the full test set (56,962 transactions, 98 frauds)")
-    st.dataframe(OFFICIAL_RESULTS)
-    st.caption("Random Forest was chosen as the final model because it has the best balance "
-               "(F1 0.82). Gradient Boosting and AdaBoost catch slightly more fraud but raise "
-               "hundreds of false alarms. Combining the models did not beat Random Forest alone.")
+    test_set, official = load_official_results()
+    st.subheader(f"Official results on the full test set "
+                 f"({test_set['transactions']:,} transactions, {test_set['frauds']} frauds)")
+    st.dataframe(official)
+    st.caption(f"Random Forest was chosen as the final model because it has the best balance "
+               f"(F1 {official.at['Random Forest', 'F1']:.2f}). Gradient Boosting and AdaBoost catch "
+               "slightly more fraud but raise hundreds of false alarms. Combining the models did not "
+               "beat Random Forest alone.")
 
 # ------------------------------------------------------------------ 4. about
 
@@ -289,8 +302,9 @@ are fraud. For privacy the bank turned the original columns into 28 anonymous PC
 (V1-V28); only Amount and Time are left as they were.
 
 **Training, step by step**
-1. Scale Amount and Time so they are on the same scale as the PCA features.
-2. Split 80% for training and 20% for testing, keeping 0.17% fraud in both.
+1. Split 80% for training and 20% for testing, keeping 0.17% fraud in both.
+2. Scale Amount and Time so they are on the same scale as the PCA features.
+   The scaler learns from the training part only, so no test information leaks in.
 3. Balance the training set with **SMOTE**, which creates synthetic fraud examples
    (the test set is left untouched so it reflects reality).
 4. Train Random Forest, Gradient Boosting and AdaBoost, and try two ensembles.
@@ -305,6 +319,7 @@ answer is known.
 was trained on SMOTE-balanced data, the scores run higher than the real fraud rate, so
 treat them as a ranking, not an exact probability.
 
-**Limitations.** One train/test split, a fixed 0.5 threshold, data from 2013, and PCA
-features that cannot be explained to a customer. See `VIVA_GUIDE.md` in the repository.
+**Limitations.** The fraud scores are not calibrated probabilities, the data is from 2013,
+and the PCA features cannot be explained to a customer. `PROJECT_GUIDE.md` in the repository
+covers the stricter checks: 5-fold cross-validation, threshold tuning and calibration.
 """)
